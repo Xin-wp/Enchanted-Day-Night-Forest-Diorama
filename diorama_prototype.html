@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enchanted Forest Diorama Prototype</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #050505; color: white; }
+        #ui-layer { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); width: 90%; max-width: 500px; background: rgba(0, 0, 0, 0.7); padding: 20px; border-radius: 16px; backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); user-select: none; }
+        .controls { display: flex; flex-direction: column; gap: 15px; }
+        .slider-container { display: flex; align-items: center; gap: 10px; }
+        input[type=range] { flex-grow: 1; cursor: pointer; }
+        .buttons { display: flex; gap: 10px; justify-content: center; }
+        button { padding: 10px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: all 0.2s; background: #333; color: white; }
+        button:hover { background: #444; }
+        button.active { background: #4a90e2; }
+        .label { font-size: 14px; font-weight: 500; opacity: 0.8; }
+        #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 18px; }
+    </style>
+</head>
+<body>
+    <div id="loading">Loading Enchanted Forest...</div>
+    <div id="ui-layer">
+        <div class="controls">
+            <div class="slider-container">
+                <span class="label">Day</span>
+                <input type="range" id="timeSlider" min="0" max="1" step="0.01" value="0.5">
+                <span class="label">Night</span>
+            </div>
+            <div class="buttons">
+                <button id="btnDay">Day</button>
+                <button id="btnNight">Night</button>
+                <button id="btnAuto">Auto Cycle: OFF</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        let scene, camera, renderer, controls;
+        let sun, ambientLight, fog;
+        let trees = [], lanterns = [], fireflies;
+        let pond;
+        
+        let timeOfDay = 0.5; // 0 is noon, 1 is midnight
+        let isAuto = false;
+
+        function init() {
+            // Scene Setup
+            scene = new THREE.Scene();
+            fog = new THREE.FogExp2(0x87ceeb, 0.05);
+            scene.fog = fog;
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(8, 8, 8);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+            document.getElementById('loading').style.display = 'none';
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.maxPolarAngle = Math.PI / 2.1;
+
+            // Lights
+            sun = new THREE.DirectionalLight(0xffffff, 1.2);
+            sun.position.set(5, 10, 5);
+            sun.castShadow = true;
+            sun.shadow.mapSize.width = 1024;
+            sun.shadow.mapSize.height = 1024;
+            scene.add(sun);
+
+            ambientLight = new THREE.HemisphereLight(0x87ceeb, 0x3d2b1f, 0.6);
+            scene.add(ambientLight);
+
+            // Diorama Base
+            const baseGeo = new THREE.CylinderGeometry(6, 6.2, 1, 32);
+            const baseMat = new THREE.MeshStandardMaterial({ color: 0x3d2b1f });
+            const base = new THREE.Mesh(baseGeo, baseMat);
+            base.position.y = -0.5;
+            base.receiveShadow = true;
+            scene.add(base);
+
+            const grassGeo = new THREE.CircleGeometry(6, 32);
+            const grassMat = new THREE.MeshStandardMaterial({ color: 0x4a7c44, roughness: 0.8 });
+            const grass = new THREE.Mesh(grassGeo, grassMat);
+            grass.rotation.x = -Math.PI / 2;
+            grass.receiveShadow = true;
+            scene.add(grass);
+
+            // Pond
+            const pondGeo = new THREE.CircleGeometry(2.5, 32);
+            const pondMat = new THREE.MeshStandardMaterial({ 
+                color: 0x1e5a91, 
+                transparent: true, 
+                opacity: 0.8, 
+                roughness: 0.1,
+                metalness: 0.3
+            });
+            pond = new THREE.Mesh(pondGeo, pondMat);
+            pond.rotation.x = -Math.PI / 2;
+            pond.position.set(-1.5, 0.02, -1);
+            scene.add(pond);
+
+            // Assets (Trees and Lanterns)
+            createTree(2, 0, 3, 1.2);
+            createTree(-3, 0, 2, 0.9);
+            createTree(0, 0, -4, 1.1);
+            createTree(3.5, 0, -2.5, 0.8);
+
+            createLantern(1, 1, 2.5);
+            createLantern(-2, 0.8, 1);
+
+            // Fireflies
+            const ffGeo = new THREE.BufferGeometry();
+            const ffCount = 20;
+            const ffPositions = new Float32Array(ffCount * 3);
+            for(let i=0; i<ffCount*3; i++) ffPositions[i] = (Math.random() - 0.5) * 10;
+            ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPositions, 3));
+            const ffMat = new THREE.PointsMaterial({ color: 0xffffaa, size: 0.1, transparent: true, opacity: 0 });
+            fireflies = new THREE.Points(ffGeo, ffMat);
+            scene.add(fireflies);
+
+            window.addEventListener('resize', onWindowResize);
+            setupUI();
+            animate();
+        }
+
+        function createTree(x, y, z, scale) {
+            const group = new THREE.Group();
+            
+            const trunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2);
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4d3319 });
+            const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+            trunk.position.y = 1;
+            trunk.castShadow = true;
+            group.add(trunk);
+
+            const leavesGeo = new THREE.ConeGeometry(1.2, 3, 8);
+            const leavesMat = new THREE.MeshStandardMaterial({ color: 0x2d4c28 });
+            const leaves = new THREE.Mesh(leavesGeo, leavesMat);
+            leaves.position.y = 3;
+            leaves.castShadow = true;
+            group.add(leaves);
+
+            group.position.set(x, y, z);
+            group.scale.set(scale, scale, scale);
+            scene.add(group);
+            trees.push(group);
+        }
+
+        function createLantern(x, y, z) {
+            const group = new THREE.Group();
+            const postGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.5);
+            const postMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+            const post = new THREE.Mesh(postGeo, postMat);
+            group.add(post);
+
+            const boxGeo = new THREE.BoxGeometry(0.3, 0.4, 0.3);
+            const boxMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+            const box = new THREE.Mesh(boxGeo, boxMat);
+            box.position.y = 0.8;
+            group.add(box);
+
+            const light = new THREE.PointLight(0xffaa44, 0, 5);
+            light.position.y = 0.8;
+            group.add(light);
+
+            group.position.set(x, 0.75, z);
+            scene.add(group);
+            lanterns.push({ group, light });
+        }
+
+        function updateEnvironment() {
+            // Day = 0, Night = 1
+            const t = timeOfDay;
+            
+            // Colors
+            const daySky = new THREE.Color(0x87ceeb);
+            const nightSky = new THREE.Color(0x0a0a20);
+            const currentSky = daySky.clone().lerp(nightSky, t);
+            
+            scene.background = currentSky;
+            fog.color.copy(currentSky);
+            
+            // Sun/Moon
+            sun.intensity = Math.max(0, 1.2 * (1 - t * 1.5));
+            sun.color.setHSL(0.1, 0.5, 0.5 + (1-t)*0.5);
+            sun.position.set(5 * Math.cos(t * Math.PI), 10 * Math.sin((1-t) * Math.PI), 5);
+
+            ambientLight.intensity = 0.6 * (1 - t * 0.8);
+            
+            // Lanterns and Fireflies
+            const lanternIntensity = t > 0.5 ? (t - 0.5) * 4 : 0;
+            lanterns.forEach(l => {
+                l.light.intensity = lanternIntensity;
+            });
+            
+            fireflies.material.opacity = t > 0.6 ? (t - 0.6) * 2 : 0;
+        }
+
+        function setupUI() {
+            const slider = document.getElementById('timeSlider');
+            slider.addEventListener('input', (e) => {
+                timeOfDay = parseFloat(e.target.value);
+                isAuto = false;
+                document.getElementById('btnAuto').innerText = "Auto Cycle: OFF";
+                updateEnvironment();
+            });
+
+            document.getElementById('btnDay').onclick = () => {
+                timeOfDay = 0;
+                slider.value = 0;
+                isAuto = false;
+                updateEnvironment();
+            };
+
+            document.getElementById('btnNight').onclick = () => {
+                timeOfDay = 1;
+                slider.value = 1;
+                isAuto = false;
+                updateEnvironment();
+            };
+
+            document.getElementById('btnAuto').onclick = function() {
+                isAuto = !isAuto;
+                this.innerText = isAuto ? "Auto Cycle: ON" : "Auto Cycle: OFF";
+                this.classList.toggle('active', isAuto);
+            };
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const time = Date.now() * 0.001;
+
+            if (isAuto) {
+                timeOfDay = (Math.sin(time * 0.2) + 1) / 2;
+                document.getElementById('timeSlider').value = timeOfDay;
+                updateEnvironment();
+            }
+
+            // Procedural Motion
+            trees.forEach((t, i) => {
+                t.rotation.z = Math.sin(time + i) * 0.02; // Wind sway
+            });
+
+            // Water ripples (simulated via opacity/color oscillation)
+            pond.material.opacity = 0.7 + Math.sin(time * 2) * 0.1;
+
+            // Firefly drift
+            if (fireflies.material.opacity > 0) {
+                const positions = fireflies.geometry.attributes.position.array;
+                for(let i=0; i<positions.length; i+=3) {
+                    positions[i+1] += Math.sin(time + i) * 0.005;
+                }
+                fireflies.geometry.attributes.position.needsUpdate = true;
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+</html>
